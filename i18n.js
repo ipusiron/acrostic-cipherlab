@@ -155,12 +155,16 @@
   function setLanguage(next, persist = true) {
     language = next === "en" ? "en" : "ja";
     translateDocument(language);
-    if (persist && root.localStorage) localStorage.setItem("acrostic-cipherlab-language", language);
+    if (persist) {
+      try { root.localStorage.setItem("acrostic-cipherlab-language", language); } catch { /* 保存なしで継続 */ }
+    }
     root.dispatchEvent(new CustomEvent("languagechange", { detail: { language } }));
   }
 
   function init() {
-    setLanguage(localStorage.getItem("acrostic-cipherlab-language") === "en" ? "en" : "ja", false);
+    let saved;
+    try { saved = root.localStorage.getItem("acrostic-cipherlab-language"); } catch { /* 既定値を使う */ }
+    setLanguage(saved === "en" ? "en" : "ja", false);
     document.getElementById("language-toggle").addEventListener("click", () => setLanguage(language === "ja" ? "en" : "ja"));
   }
 

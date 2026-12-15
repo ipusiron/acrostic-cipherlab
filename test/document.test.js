@@ -55,3 +55,30 @@ test("必須ドキュメントとローカルスクリプトが存在する", ()
     assert.ok(fs.existsSync(path.join(root, file)), file);
   }
 });
+
+test("編集済みの結果には遅れて届いたコピー成功を表示しない", async () => {
+  const fields = new Map();
+  const document = {
+    getElementById(id) {
+      if (!fields.has(id)) fields.set(id, {
+        dataset: {}, classList: { remove() {}, toggle() {} },
+        replaceChildren() {}, addEventListener(name, fn) { this[name] = fn; }
+      });
+      return fields.get(id);
+    }
+  };
+  const section = script.slice(script.indexOf("function bindResult"), script.indexOf("function renderTrace"));
+  let finish;
+  const navigator = { clipboard: { writeText: () => new Promise(resolve => { finish = resolve; }) } };
+  require("node:vm").runInNewContext(section, { document, navigator, tr: s => s, clearTimeout });
+  const button = fields.get("copy-basic");
+  fields.get("output-basic").value = "AB";
+  button.disabled = false;
+  const pending = button.click();
+  fields.get("input-basic").input();
+  finish();
+  await pending;
+  assert.equal(button.disabled, true);
+  assert.equal(button.dataset.state, "idle");
+  assert.equal(fields.get("output-basic").value, "");
+});
