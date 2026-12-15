@@ -95,40 +95,57 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   activateTab(tabs.find(tab => tab.classList.contains("active")) || tabs[0], false);
 
-  function copyToClipboard(textareaId, buttonId) {
-    const textarea = document.getElementById(textareaId);
-    const button = document.getElementById(buttonId);
+  function bindResult(prefix, controls) {
+    const input = document.getElementById(`input-${prefix}`);
+    const output = document.getElementById(`output-${prefix}`);
+    const button = document.getElementById(`copy-${prefix}`);
+    let request = 0;
+    let timer;
+    function resetButton() {
+      clearTimeout(timer);
+      button.dataset.state = "idle";
+      button.textContent = tr("コピー");
+      button.classList.remove("copied");
+    }
+    function invalidate() {
+      request++;
+      resetButton();
+      output.value = "";
+      button.disabled = true;
+      document.getElementById(`trace-${prefix}`).replaceChildren();
+      document.getElementById(`summary-${prefix}`).textContent = "";
+    }
     button.addEventListener("click", async () => {
-      if (!textarea.value) return;
+      if (button.disabled || !output.value) return;
+      const id = ++request;
+      resetButton();
+      let copied = false;
       try {
-        await navigator.clipboard.writeText(textarea.value);
-        button.dataset.state = "copied";
-        button.classList.add("copied");
-        button.textContent = tr("コピー完了");
-      } catch {
-        button.dataset.state = "failed";
-        button.textContent = tr("失敗");
-      }
-      setTimeout(() => {
-        button.dataset.state = "idle";
-        button.textContent = tr("コピー");
-        button.classList.remove("copied");
-      }, 1500);
+        await navigator.clipboard.writeText(output.value);
+        copied = true;
+      } catch { /* 手動で選択できるように結果は残す */ }
+      if (request !== id) return;
+      button.dataset.state = copied ? "copied" : "failed";
+      button.classList.toggle("copied", copied);
+      button.textContent = tr(copied ? "コピー完了" : "失敗");
+      timer = setTimeout(resetButton, 1500);
     });
+    input.addEventListener("input", invalidate);
+    for (const id of controls) {
+      const control = document.getElementById(id);
+      control.addEventListener(control.type === "number" ? "input" : "change", invalidate);
+    }
+    document.getElementById(`clear-${prefix}`).addEventListener("click", () => {
+      input.value = "";
+      invalidate();
+      input.focus();
+    });
+    invalidate();
+    return invalidate;
   }
 
-  function clearResult(prefix) {
-    document.getElementById(`input-${prefix}`).value = "";
-    document.getElementById(`output-${prefix === "adv" ? "adv" : "basic"}`).value = "";
-    document.getElementById(`trace-${prefix}`).replaceChildren();
-    document.getElementById(`summary-${prefix}`).textContent = "";
-    document.getElementById(`input-${prefix}`).focus();
-  }
-
-  document.getElementById("clear-basic").addEventListener("click", () => clearResult("basic"));
-  document.getElementById("clear-adv").addEventListener("click", () => clearResult("adv"));
-  copyToClipboard("output-basic", "copy-basic");
-  copyToClipboard("output-adv", "copy-adv");
+  const resetBasic = bindResult("basic", ["trim-basic", "normalization-basic"]);
+  const resetAdvanced = bindResult("adv", ["mode", "n", "punctuation", "trim-adv", "normalization-adv"]);
 
   function renderTrace(targetId, summaryId, extraction) {
     const body = document.getElementById(targetId);
@@ -152,6 +169,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function runBasic() {
+    resetBasic();
     const output = document.getElementById("output-basic");
     try {
       const extraction = AcrosticCore.extract(document.getElementById("input-basic").value, {
@@ -162,6 +180,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
       output.value = extraction.result;
       renderTrace("trace-basic", "summary-basic", extraction);
+      document.getElementById("copy-basic").disabled = !extraction.result;
     } catch (error) {
       output.value = errorMessage(error);
       document.getElementById("trace-basic").replaceChildren();
@@ -170,6 +189,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function runAdvanced() {
+    resetAdvanced();
     const output = document.getElementById("output-adv");
     try {
       const extraction = AcrosticCore.extract(document.getElementById("input-adv").value, {
@@ -181,6 +201,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
       output.value = extraction.result;
       renderTrace("trace-adv", "summary-adv", extraction);
+      document.getElementById("copy-adv").disabled = !extraction.result;
     } catch (error) {
       output.value = errorMessage(error);
       document.getElementById("trace-adv").replaceChildren();
@@ -397,8 +418,8 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll(".btn-action[data-state]").forEach(button => {
       if (button.dataset.state === "idle") button.textContent = tr("コピー");
     });
-    if (document.getElementById("trace-basic").children.length) runBasic();
-    if (document.getElementById("trace-adv").children.length) runAdvanced();
+    if (document.getElementById("output-basic").value || document.getElementById("trace-basic").children.length) runBasic();
+    if (document.getElementById("output-adv").value || document.getElementById("trace-adv").children.length) runAdvanced();
     if (scanHasRun) runScan();
     if (labHasRun) runLab();
     renderSegmentationMode();
